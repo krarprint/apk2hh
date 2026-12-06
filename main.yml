@@ -1,0 +1,340 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Generate project files
+        run: |
+          mkdir -p proj/app/src/main/java/com/krs/builder proj/app/src/main/assets
+          cd proj
+
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "KrsBuilder"
+          include(":app")
+          EOF
+
+          cat > build.gradle.kts <<'EOF'
+          plugins { id("com.android.application") version "8.5.2" apply false }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=false
+          EOF
+
+          cat > app/build.gradle.kts <<'EOF'
+          plugins { id("com.android.application") }
+          android {
+              namespace = "com.krs.builder"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.krs.builder"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              buildTypes { release { isMinifyEnabled = false } }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <application
+                  android:label="مشروع جديد"
+                  android:icon="@mipmap/ic_launcher"
+                  android:supportsRtl="true"
+                  android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+                  <activity android:name="com.krs.builder.MainActivity" android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/krs/builder/MainActivity.java <<'EOF'
+          package com.krs.builder;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.webkit.*;
+
+          public class MainActivity extends Activity {
+              WebView web;
+              ValueCallback<Uri[]> cb;
+
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  web = new WebView(this);
+                  setContentView(web);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(true);
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                          String u = r.getUrl().toString();
+                          if (u.startsWith("http")) {
+                              startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl()));
+                              return true;
+                          }
+                          return false;
+                      }
+                  });
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> c, FileChooserParams p) {
+                          if (cb != null) cb.onReceiveValue(null);
+                          cb = c;
+                          try { startActivityForResult(p.createIntent(), 1); }
+                          catch (Exception e) { cb = null; return false; }
+                          return true;
+                      }
+                  });
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+
+              @Override protected void onActivityResult(int rq, int rs, Intent d) {
+                  if (rq == 1 && cb != null) {
+                      cb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(rs, d));
+                      cb = null;
+                  }
+              }
+
+              @Override public void onBackPressed() {
+                  web.evaluateJavascript("window.goBack&&goBack()", v -> {
+                      if (!"true".equals(v)) finish();
+                  });
+              }
+          }
+          EOF
+
+      - name: Download font (Cairo)
+        run: |
+          curl -fsSL -o proj/app/src/main/assets/Cairo.ttf \
+            "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf" \
+            || echo "font download failed, using system font"
+
+      - name: Generate app UI (index.html)
+        run: |
+          cat > proj/app/src/main/assets/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="ar" dir="rtl"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+          <style>
+          @font-face{font-family:Cairo;src:url(Cairo.ttf)}
+          :root{--p:#2e9e6b;--d:#1b6b45;--bg:#f3faf6;--c:#fff;--t:#17342a;--m:#6b8a7c}
+          body.gold{--p:#d4a017;--d:#8a6500;--bg:#fff9e6}
+          body.black{--p:#555;--d:#111;--bg:#ececec}
+          body.emerald{--p:#0b8f5a;--d:#055a37;--bg:#e3f6ec}
+          body.neon{--p:#00e5a8;--d:#00a37a;--bg:#0a0f1e;--c:#141b34;--t:#e8fff8;--m:#8fb8aa}
+          body.night{--p:#5c7cfa;--d:#364fc7;--bg:#10131c;--c:#1a1f2e;--t:#e6e9f5;--m:#8d94b0}
+          body.day{--p:#3fb98a;--d:#1f7a57;--bg:#fff}
+          *{box-sizing:border-box;font-family:Cairo,'Noto Sans Arabic','Noto Naskh Arabic',sans-serif;-webkit-tap-highlight-color:transparent}
+          body{margin:0;background:var(--bg);color:var(--t);transition:background .3s}
+          header{position:fixed;top:0;left:0;right:0;height:58px;background:var(--c);display:flex;align-items:center;gap:10px;padding:0 12px;box-shadow:0 2px 10px #0001;z-index:5}
+          header h1{font-size:18px;margin:0;flex:1}
+          .ib{width:42px;height:42px;border:0;border-radius:50%;background:transparent;font-size:22px;color:var(--t)}
+          main{padding:70px 14px 150px}
+          .card{background:var(--c);border-radius:20px;padding:14px 16px;margin-bottom:12px;box-shadow:0 3px 12px #0000000f}
+          .row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+          small{display:block;color:var(--m);font-size:11px;direction:ltr;text-align:right}
+          label{font-size:12px;color:var(--m)}
+          input,select,textarea{width:100%;border:1.5px solid #0002;border-radius:14px;padding:11px;font-size:15px;background:transparent;color:var(--t);margin-top:4px}
+          textarea{min-height:60vh;direction:ltr;font-family:monospace}
+          .sw{width:46px;height:26px;border-radius:13px;background:#0003;position:relative;flex:none;transition:.25s}
+          .sw:after{content:"";position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.25s cubic-bezier(.34,1.8,.5,1)}
+          .sw.on{background:var(--p)}.sw.on:after{right:23px}
+          .btn{width:100%;border:0;border-radius:16px;padding:14px;font-size:16px;font-weight:700;background:var(--p);color:#fff;margin-bottom:10px}
+          .btn.o{background:transparent;border:2px solid var(--p);color:var(--p)}
+          .bounce{transition:transform .35s cubic-bezier(.34,1.8,.5,1)}
+          .bounce:active{transform:scale(.88)}
+          footer{position:fixed;bottom:0;left:0;right:0;background:var(--c);padding:10px 16px 14px;box-shadow:0 -2px 10px #0001;display:none}
+          .bar{height:8px;border-radius:4px;background:#0002;overflow:hidden}
+          .bar i{display:block;height:100%;background:var(--p);border-radius:4px;transition:width .4s}
+          .pl{display:flex;justify-content:space-between;font-size:12px;margin:6px 0 10px}
+          .nav{display:flex;justify-content:space-between}
+          .rb{width:58px;height:58px;border-radius:50%;border:2px solid var(--p);background:transparent;color:var(--p);font-size:24px}
+          .rb.n{background:var(--d);border-color:var(--d);color:#fff}
+          .ph{width:150px;height:270px;margin:10px auto;border:6px solid #222;border-radius:26px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;color:#fff}
+          .pv{width:96px;height:96px;border-radius:22px;background:#0001;margin:10px auto;overflow:hidden}
+          .pv img{width:100%;height:100%;object-fit:cover}
+          #dr{position:fixed;top:0;bottom:0;right:0;width:76%;background:var(--c);z-index:9;padding:20px;transform:translateX(100%);transition:.35s cubic-bezier(.34,1.3,.5,1);overflow:auto}
+          #dr.o{transform:none}
+          #ov{position:fixed;inset:0;background:#0006;z-index:8;display:none}
+          .th{display:inline-block;margin:4px;padding:8px 14px;border-radius:20px;background:var(--bg);border:1.5px solid var(--p);font-size:13px}
+          .pen{border:0;background:transparent;font-size:18px}
+          </style></head>
+          <body>
+          <header><button class="ib bounce" onclick="dr(1)">☰</button><h1 id="ti"></h1><button class="ib bounce" id="bk" onclick="goBack()">➜</button></header>
+          <div id="ov" onclick="dr(0)"></div>
+          <aside id="dr">
+            <h3>الثيمات</h3>
+            <div id="ths"></div>
+            <h3>اللغة</h3>
+            <button class="btn bounce" onclick="lang()">عربي / English</button>
+            <h3>المطور</h3>
+            <p>@krs50</p>
+            <button class="btn o bounce" onclick="location.href='https://t.me/krs50'">تليجرام</button>
+          </aside>
+          <main id="m"></main>
+          <footer id="ft">
+            <div class="bar"><i id="pb"></i></div>
+            <div class="pl"><span id="sl"></span><span id="pc"></span></div>
+            <div class="nav">
+              <button class="rb n bounce" onclick="nx()">←</button>
+              <button class="rb bounce" onclick="pv()">→</button>
+            </div>
+          </footer>
+          <script>
+          var $=function(i){return document.getElementById(i)};
+          var LG=localStorage.lg||'ar',TH=localStorage.th||'';
+          var TX={ar:{new:'إنشاء مشروع',mine:'مشاريعي',edit:'تعديل كود HTML',title:'مشروع جديد',none:'لا توجد مشاريع',save:'حفظ',home:'الرئيسية',step:'الخطوة'},
+                  en:{new:'Create project',mine:'My projects',edit:'Edit HTML code',title:'New project',none:'No projects',save:'Save',home:'Home',step:'Step'}};
+          function t(k){return TX[LG][k]}
+          var D={name:'تطبيقي',pkg:'com.krs.app',ver:'1.0.0',sdk:'34',src:'ملفات HTML محلية',orient:'عمودي',statusbar:1,actionbar:0,camera:0,wm:0,
+            p1:1,p2:1,p3:0,p4:0,p5:0,splash:1,sbg:'#2e9e6b',loader:'دائري',ads:0,type:'APK',ks:'افتراضي',w1:1,w2:1,w3:1,w4:0,w5:1,w6:1,w7:0,w8:0,w9:0,html:'',icon:''};
+          var st=Object.assign({},D),cur=null,scr='home',i=0;
+          var P=JSON.parse(localStorage.pr||'[]');
+          function sv(){localStorage.pr=JSON.stringify(P)}
+          function T(k,l){return {t:'x',k:k,l:l}}
+          function W(k,l,s){return {t:'w',k:k,l:l,s:s}}
+          function S(k,l,o){return {t:'s',k:k,l:l,o:o}}
+          function F(k,l,a){return {t:'f',k:k,l:l,a:a}}
+          var ST=[
+           {n:'معلومات التطبيق',f:[T('name','اسم التطبيق'),T('pkg','اسم الحزمة (Package Name)'),T('ver','الإصدار'),T('sdk','إصدار SDK'),W('statusbar','إظهار شريط الحالة'),W('wm','تفعيل العلامة المائية')]},
+           {n:'المحتوى',f:[S('src','نوع المصدر',['ملفات HTML محلية','رابط موقع']),F('html','اختيار ملف HTML','.html,.htm,text/html')]},
+           {n:'إعدادات العرض',f:[S('orient','الاتجاه',['عمودي','أفقي','تلقائي']),W('statusbar','إظهار شريط الحالة'),W('actionbar','إظهار شريط الإجراءات'),W('camera','الكاميرا'),W('wm','العلامة المائية'),{t:'a',f:[W('w7','وضع ملء الشاشة'),W('w8','منع لقطة الشاشة'),W('w9','إبقاء الشاشة مضاءة')]}]},
+           {n:'الأذونات',f:[W('p1','الإنترنت','android.permission.INTERNET'),W('p2','حالة الشبكة','android.permission.ACCESS_NETWORK_STATE'),W('p3','التخزين','android.permission.READ_EXTERNAL_STORAGE'),W('p4','الصور','android.permission.READ_MEDIA_IMAGES'),W('p5','الفيديو','android.permission.READ_MEDIA_VIDEO')]},
+           {n:'الأيقونة',f:[F('icon','اختيار صورة من المعرض','image/*'),{t:'i'}]},
+           {n:'شاشة البداية',f:[W('splash','تفعيل شاشة البداية'),{t:'m'},T('sbg','لون الخلفية (#2e9e6b)'),S('loader','نوع أداة التحميل',['دائري','شريط','بدون'])]},
+           {n:'إعدادات WebView',f:[W('w1','حوار لا يوجد إنترنت'),W('w2','مؤشر التحميل'),W('w3','التنقل في السجل'),W('w4','مربع تأكيد الخروج'),W('w5','الوصول للملفات'),W('w6','تفعيل JavaScript'),W('w7','السحب للتحديث'),W('w8','دعم التحميلات'),W('w9','التكبير')]},
+           {n:'الإعلانات',f:[W('ads','تفعيل إعلانات AdMob')]},
+           {n:'الملخص',f:[{t:'sum'}]},
+           {n:'البناء',f:[S('type','نوع الملف',['APK','AAB']),S('ks','مخزن المفاتيح',['افتراضي','مخصص']),{t:'b'}]}
+          ];
+          function esc(s){return String(s==null?'':s).replace(/"/g,'&quot;')}
+          function fld(f){
+            var v=st[f.k];
+            if(f.t=='x')return '<div class=card><label>'+f.l+'</label><input value="'+esc(v)+'" oninput="st[\''+f.k+'\']=this.value"></div>';
+            if(f.t=='w')return '<div class="card row"><div><b>'+f.l+'</b>'+(f.s?'<small>'+f.s+'</small>':'')+'</div><div class="sw bounce '+(v?'on':'')+'" onclick="tg(\''+f.k+'\',this)"></div></div>';
+            if(f.t=='s')return '<div class=card><label>'+f.l+'</label><select onchange="st[\''+f.k+'\']=this.value">'+f.o.map(function(o){return '<option'+(o==v?' selected':'')+'>'+o+'</option>'}).join('')+'</select></div>';
+            if(f.t=='f')return '<button class="btn bounce" onclick="pick(\''+f.k+'\',\''+f.a+'\')">'+f.l+'</button>'+(f.k=='html'&&v?'<p class=card>✔ تم اختيار الملف ('+v.length+' حرف)</p>':'');
+            if(f.t=='a')return '<details class=card><summary><b>إعدادات متقدمة</b></summary><div style="margin-top:10px">'+f.f.map(fld).join('')+'</div></details>';
+            if(f.t=='i')return '<div class=pv>'+(st.icon?'<img src="'+st.icon+'">':'')+'</div>';
+            if(f.t=='m')return '<div class=ph style="background:'+esc(st.sbg)+'"><b>'+esc(st.name)+'</b><span>'+(st.splash?'●●●':'')+'</span></div>';
+            if(f.t=='sum'){var k=[['name','الاسم',0],['pkg','الحزمة',0],['ver','الإصدار',0],['src','المصدر',1],['orient','الاتجاه',2],['sbg','لون البداية',5],['type','النوع',9]];
+              return k.map(function(r){return '<div class="card row"><div><label>'+r[1]+'</label><div><b>'+esc(st[r[0]])+'</b></div></div><button class=pen onclick="i='+r[2]+';draw()">✏️</button></div>'}).join('');}
+            if(f.t=='b')return '<button class="btn bounce" onclick="build()">🔧 بناء ملف '+st.type+'</button><p style="text-align:center;color:var(--m);font-size:13px">قد تستغرق هذه العملية ما يصل إلى دقيقة واحدة، لا تقم بإيقاف تشغيل شاشتك</p>';
+            return '';
+          }
+          function tg(k,e){st[k]=st[k]?0:1;e.classList.toggle('on')}
+          function pick(k,a){
+            var x=document.createElement('input');x.type='file';x.accept=a;
+            x.onchange=function(){var f=x.files[0];if(!f)return;var r=new FileReader();
+              r.onload=function(){st[k]=r.result;draw()};
+              k=='icon'?r.readAsDataURL(f):r.readAsText(f)};
+            x.click();
+          }
+          function draw(){
+            scr='steps';$('ft').style.display='block';$('ti').textContent=t('title');
+            var s=ST[i];
+            $('m').innerHTML='<h3>'+s.n+'</h3>'+s.f.map(fld).join('');
+            var p=Math.round((i+1)/ST.length*100);
+            $('pb').style.width=p+'%';$('pc').textContent=p+'%';$('sl').textContent=t('step')+' '+(i+1)+' • '+ST.length;
+            scrollTo(0,0);
+          }
+          function nx(){if(i<ST.length-1){i++;draw()}}
+          function pv(){if(i>0){i--;draw()}else home()}
+          function save(){
+            if(cur==null){cur=Date.now();P.push({id:cur,st:st})}
+            P=P.map(function(p){return p.id==cur?{id:cur,st:st}:p});sv();
+          }
+          function build(){save();alert('تم حفظ المشروع. محرك البناء غير مفعّل بعد.')}
+          function home(){
+            scr='home';cur=null;$('ft').style.display='none';$('ti').textContent=t('home');
+            $('m').innerHTML='<button class="btn o bounce" onclick="mine()">'+t('mine')+'</button><button class="btn o bounce" onclick="ed()">'+t('edit')+'</button><button class="btn bounce" style="padding:22px;font-size:20px" onclick="nw()">＋ '+t('new')+'</button>';
+          }
+          function nw(){st=Object.assign({},D);cur=null;i=0;draw()}
+          function mine(){
+            scr='mine';$('ti').textContent=t('mine');
+            $('m').innerHTML=P.length?P.map(function(p){return '<div class="card row bounce" onclick="op('+p.id+')"><b>'+esc(p.st.name)+'</b><small>'+esc(p.st.pkg)+'</small></div>'}).join(''):'<p style="text-align:center">'+t('none')+'</p>';
+          }
+          function op(id){P.forEach(function(p){if(p.id==id){st=Object.assign({},D,p.st);cur=id}});i=0;draw()}
+          function ed(){
+            scr='ed';$('ti').textContent=t('edit');
+            $('m').innerHTML='<textarea id="ta" placeholder="<html>...">'+(st.html||'').replace(/</g,'&lt;')+'</textarea><button class="btn bounce" onclick="st.html=$(\'ta\').value;save();alert(\'تم الحفظ\')">'+t('save')+'</button>';
+          }
+          function goBack(){
+            if($('dr').classList.contains('o')){dr(0);return true}
+            if(scr=='steps'){pv();return true}
+            if(scr!='home'){home();return true}
+            return false;
+          }
+          function dr(o){$('dr').classList.toggle('o',!!o);$('ov').style.display=o?'block':'none'}
+          function lang(){LG=LG=='ar'?'en':'ar';localStorage.lg=LG;document.documentElement.dir=LG=='ar'?'rtl':'ltr';home();dr(0)}
+          function th(n){TH=n;localStorage.th=n;document.body.className=n}
+          var TN={'':'الافتراضي',gold:'الذهبي',black:'الأسود',emerald:'الزمردي',neon:'النيون',night:'الليلي',day:'النهاري'};
+          $('ths').innerHTML=Object.keys(TN).map(function(k){return '<span class="th bounce" onclick="th(\''+k+'\')">'+TN[k]+'</span>'}).join('');
+          document.body.className=TH;
+          document.documentElement.dir=LG=='ar'?'rtl':'ltr';
+          home();
+          </script></body></html>
+          EOF
+
+      - name: Generate launcher icons
+        run: |
+          sudo apt-get install -y imagemagick >/dev/null
+          cd proj/app/src/main/res
+          # ضع ملف icon.png في جذر المستودع لتغيير الأيقونة
+          SRC="$GITHUB_WORKSPACE/icon.png"
+          if [ ! -f "$SRC" ]; then
+            convert -size 512x512 xc:'#2e9e6b' -fill white -draw "circle 256,256 256,100" "$GITHUB_WORKSPACE/proj/default_icon.png"
+            SRC="$GITHUB_WORKSPACE/proj/default_icon.png"
+          fi
+          for d in "mdpi 48" "hdpi 72" "xhdpi 96" "xxhdpi 144" "xxxhdpi 192"; do
+            set -- $d
+            mkdir -p mipmap-$1
+            convert "$SRC" -resize $2x$2! mipmap-$1/ic_launcher.png
+          done
+
+      - name: Build APK
+        working-directory: proj
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-apk
+          path: proj/app/build/outputs/apk/debug/*.apk
