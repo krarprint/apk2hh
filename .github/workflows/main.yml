@@ -317,7 +317,8 @@ jobs:
 
       - name: Generate launcher icons
         run: |
-          sudo apt-get install -y imagemagick >/dev/null
+          sudo apt-get install -y imagemagick >/dev/null     
+          mkdir -p proj/app/src/main/res
           cd proj/app/src/main/res
           # ضع ملف icon.png في جذر المستودع لتغيير الأيقونة
           SRC="$GITHUB_WORKSPACE/icon.png"
