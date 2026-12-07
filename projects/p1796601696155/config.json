@@ -1,0 +1,1 @@
+{"name":"تطبيقي","pkg":"com.krs.app","ver":"1.0.0","orient":"portrait","statusbar":true,"js":true,"zoom":false,"confirm":false,"perms":["android.permission.INTERNET","android.permission.ACCESS_NETWORK_STATE"]}
